@@ -11,7 +11,9 @@ npm start                                        # dev server on http://localhos
 npm test                                         # Karma, watch mode
 npm test -- --watch=false --browsers=ChromeHeadless
 npm run build
+npm run test:tools                               # Node tests of the scripts in tools/
 npm run e2e                                      # Playwright, starts its own server and webapp
+npm run deploy                                   # builds and publishes the app on OrganicEconomy.github.io
 ```
 
 `npm run e2e` expects `organic-webserver` cloned next to this repository. It starts it in test mode

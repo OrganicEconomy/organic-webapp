@@ -80,6 +80,22 @@ ng build
 
 This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
 
+## Deploying
+
+The app is served from the `app/` folder of the `OrganicEconomy.github.io` repository (GitHub Pages, `https://economie-organique.fr/app/`). Clone that repository next to this one, then:
+
+```bash
+npm run deploy
+```
+
+It builds the app, replaces `app/` with the build, and commits and pushes it as `update webapp (<webapp commit>)`. Nothing else in `OrganicEconomy.github.io` is touched.
+
+It refuses to start, before building anything, unless both repositories are on `main`, have no uncommitted changes, and are in sync with `origin/main` (so what is published is what is merged, and the push cannot conflict).
+
+Everything the build contains is published, even files the site repository would ignore. If the commit fails, the previous app is restored. If only the push fails (someone pushed in between, no network), the commit stays in `OrganicEconomy.github.io` and the error says how to push it or give it up.
+
+The script is tested with `npm run test:tools`.
+
 ## Running unit tests
 
 To execute unit tests with the [Karma](https://karma-runner.github.io) test runner, use the following command:
