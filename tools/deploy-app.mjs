@@ -30,10 +30,18 @@ function assertIsOnMainBranch(directory) {
   }
 }
 
-function assertIsInSyncWithOrigin(directory) {
+function fetchOrigin(directory) {
   git(directory, 'fetch', 'origin');
+}
+
+function countCommitsAheadAndBehindOrigin(directory) {
   const counts = git(directory, 'rev-list', '--left-right', '--count', 'HEAD...origin/main');
   const [ahead, behind] = counts.split(/\s+/).map(Number);
+  return { ahead, behind };
+}
+
+function assertIsInSyncWithOrigin(directory) {
+  const { ahead, behind } = countCommitsAheadAndBehindOrigin(directory);
   if (ahead > 0 || behind > 0) {
     throw new Error(
       `${basename(directory)} is not in sync with origin/main (${ahead} ahead, ${behind} behind): pull or push it first (${directory}).`,
@@ -45,6 +53,7 @@ function assertIsReadyToPublish(directory) {
   assertIsGitRepository(directory);
   assertHasNoUncommittedChanges(directory);
   assertIsOnMainBranch(directory);
+  fetchOrigin(directory);
   assertIsInSyncWithOrigin(directory);
 }
 
@@ -65,15 +74,42 @@ function replaceAppWithBuild({ webappDir, pagesDir }) {
   cpSync(buildOutputDirectory(webappDir), appDir, { recursive: true });
 }
 
-function hasAppChanged(pagesDir) {
-  return git(pagesDir, 'status', '--porcelain', '--', 'app') !== '';
+function stageApp(pagesDir) {
+  git(pagesDir, 'add', '--force', 'app');
+}
+
+function hasStagedChanges(pagesDir) {
+  return git(pagesDir, 'diff', '--cached', '--name-only') !== '';
+}
+
+function giveBackPreviousApp(pagesDir) {
+  git(pagesDir, 'restore', '--staged', '--worktree', '--', 'app');
+  git(pagesDir, 'clean', '-fdx', '--', 'app');
+}
+
+function commitApp({ pagesDir, webappVersion }) {
+  try {
+    git(pagesDir, 'commit', '-m', `update webapp (${webappVersion})`);
+  } catch (error) {
+    giveBackPreviousApp(pagesDir);
+    throw new Error(`Could not commit the app, the previous one was restored: ${error.message}`);
+  }
+}
+
+function pushApp(pagesDir) {
+  try {
+    git(pagesDir, 'push', 'origin', 'main');
+  } catch (error) {
+    throw new Error(
+      `The app is committed in ${pagesDir} but not pushed: run "git push origin main" there, or "git reset --hard origin/main" to give it up. ${error.message}`,
+    );
+  }
 }
 
 function commitAndPushApp({ webappDir, pagesDir }) {
   const webappVersion = git(webappDir, 'rev-parse', '--short', 'HEAD');
-  git(pagesDir, 'add', 'app');
-  git(pagesDir, 'commit', '-m', `update webapp (${webappVersion})`);
-  git(pagesDir, 'push');
+  commitApp({ pagesDir, webappVersion });
+  pushApp(pagesDir);
   console.log(`Deployed webapp ${webappVersion} to ${basename(pagesDir)}.`);
 }
 
@@ -83,7 +119,8 @@ export function deployApp({ webappDir, pagesDir, buildApp = () => buildProductio
   buildApp();
   assertBuildHasAnEntryPoint(webappDir);
   replaceAppWithBuild({ webappDir, pagesDir });
-  if (!hasAppChanged(pagesDir)) {
+  stageApp(pagesDir);
+  if (!hasStagedChanges(pagesDir)) {
     console.log('Nothing to deploy: the published app is already up to date.');
     return;
   }

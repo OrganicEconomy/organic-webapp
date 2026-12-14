@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildOutputDirectory } from '../deploy-app.mjs';
 import { git } from '../git.mjs';
 
 const PAGES_FILES = {
+  '.gitignore': '*.map\n',
   CNAME: 'economie-organique.fr\n',
   'index.html': '<h1>the site</h1>',
   'app/index.html': '<script src="main-OLD.js"></script>',
@@ -30,12 +31,21 @@ export function createSandbox() {
       publishFromAnotherClone(root, repositories[name].originDir, files),
     buildProducing: (files) => () => writeFiles(buildOutputDirectory(webapp.workDir), files),
     writeFiles,
+    rejectCommitsOfSite: () => installFailingHook(join(pages.workDir, '.git'), 'pre-commit'),
+    rejectPushesToSite: () => installFailingHook(pages.originDir, 'pre-receive'),
     publishedFilesIn: (folder) => listPublishedFiles(pages.originDir, folder),
+    publishedContentOf: (file) => git(pages.originDir, 'show', `main:${file}`),
     lastPublishedMessage: () => git(pages.originDir, 'log', '-1', '--format=%s', 'main'),
     publishedCommitCount: () => Number(git(pages.originDir, 'rev-list', '--count', 'main')),
     webappVersion: () => git(webapp.workDir, 'rev-parse', '--short', 'HEAD'),
     dispose: () => rmSync(root, { recursive: true, force: true }),
   };
+}
+
+function installFailingHook(gitDir, hookName) {
+  const hookPath = join(gitDir, 'hooks', hookName);
+  writeFileSync(hookPath, `#!/bin/sh\necho "${hookName} rejected by the test" >&2\nexit 1\n`);
+  chmodSync(hookPath, 0o755);
 }
 
 function listPublishedFiles(originDir, folder) {
@@ -58,13 +68,18 @@ function configureIdentity(workDir) {
   git(workDir, 'config', 'user.email', 'test@example.com');
 }
 
-function createRepository(root, name, files) {
+function cloneEmptyOrigin(root, name) {
   const originDir = join(root, `${name}-origin.git`);
   const workDir = join(root, name);
   git(root, 'init', '--bare', '--initial-branch=main', originDir);
   git(root, 'clone', originDir, workDir);
   configureIdentity(workDir);
   git(workDir, 'switch', '-C', 'main');
+  return { originDir, workDir };
+}
+
+function createRepository(root, name, files) {
+  const { originDir, workDir } = cloneEmptyOrigin(root, name);
   writeFiles(workDir, files);
   git(workDir, 'add', '.');
   git(workDir, 'commit', '-m', 'initial commit');

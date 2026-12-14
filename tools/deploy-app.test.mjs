@@ -17,6 +17,10 @@ describe('deployApp', () => {
     });
   }
 
+  function assertPreviousAppIsKept() {
+    assert.ok(existsSync(join(sandbox.pagesDir, 'app', 'main-OLD.js')));
+  }
+
   beforeEach(() => {
     sandbox = createSandbox();
   });
@@ -34,11 +38,52 @@ describe('deployApp', () => {
     assert.deepEqual(sandbox.publishedFilesIn('app'), ['app/index.html', 'app/main-NEW.js']);
   });
 
-  it('should leave the other files of the site untouched', () => {
+  it('should publish the files of the build even when the site repository ignores them', () => {
+    deployBuildOf({ 'index.html': 'new build', 'main.js.map': 'source map' });
+
+    assert.deepEqual(sandbox.publishedFilesIn('app'), ['app/index.html', 'app/main.js.map']);
+  });
+
+  it('should publish even when the main branch of the site repository has no upstream', () => {
+    git(sandbox.pagesDir, 'branch', '--unset-upstream');
+
     deployBuildOf({ 'index.html': 'new build' });
 
-    assert.deepEqual(sandbox.publishedFilesIn('CNAME'), ['CNAME']);
-    assert.deepEqual(sandbox.publishedFilesIn('index.html'), ['index.html']);
+    assert.deepEqual(sandbox.publishedFilesIn('app'), ['app/index.html']);
+  });
+
+  it('should give the previous app back to the site repository when the commit fails', () => {
+    sandbox.rejectCommitsOfSite();
+
+    assert.throws(
+      () => deployBuildOf({ 'index.html': 'new build', 'main-NEW.js': 'new build' }),
+      /Could not commit the app, the previous one was restored.*pre-commit rejected by the test/s,
+    );
+
+    assert.equal(git(sandbox.pagesDir, 'status', '--porcelain'), '');
+    assertPreviousAppIsKept();
+    assert.ok(!existsSync(join(sandbox.pagesDir, 'app', 'main-NEW.js')));
+  });
+
+  it('should say what to do when the app is committed but the push is refused', () => {
+    sandbox.rejectPushesToSite();
+
+    assert.throws(
+      () => deployBuildOf({ 'index.html': 'new build' }),
+      /committed in .*pages but not pushed: run "git push origin main" there.*pre-receive rejected by the test/s,
+    );
+
+    assert.deepEqual(sandbox.publishedFilesIn('app'), ['app/index.html', 'app/main-OLD.js']);
+  });
+
+  it('should leave the other files of the site untouched', () => {
+    const cnameBefore = sandbox.publishedContentOf('CNAME');
+    const homePageBefore = sandbox.publishedContentOf('index.html');
+
+    deployBuildOf({ 'index.html': 'new build' });
+
+    assert.equal(sandbox.publishedContentOf('CNAME'), cnameBefore);
+    assert.equal(sandbox.publishedContentOf('index.html'), homePageBefore);
   });
 
   it('should name the commit after the webapp version it was built from', () => {
@@ -142,21 +187,23 @@ describe('deployApp', () => {
   it('should keep the published app when the build leaves no index.html', () => {
     assert.throws(() => deployBuildOf({}), /The build left no index\.html in/);
 
-    assert.ok(existsSync(join(sandbox.pagesDir, 'app', 'main-OLD.js')));
+    assertPreviousAppIsKept();
   });
 
   it('should not build the app when a repository is not ready to publish', () => {
     sandbox.writeFiles(sandbox.pagesDir, { 'index.html': 'edited by hand' });
     let hasBuilt = false;
 
-    assert.throws(() =>
-      deployApp({
-        webappDir: sandbox.webappDir,
-        pagesDir: sandbox.pagesDir,
-        buildApp: () => {
-          hasBuilt = true;
-        },
-      }),
+    assert.throws(
+      () =>
+        deployApp({
+          webappDir: sandbox.webappDir,
+          pagesDir: sandbox.pagesDir,
+          buildApp: () => {
+            hasBuilt = true;
+          },
+        }),
+      /pages has uncommitted changes/,
     );
 
     assert.equal(hasBuilt, false);
@@ -177,6 +224,6 @@ describe('deployApp', () => {
       /build exploded/,
     );
 
-    assert.ok(existsSync(join(sandbox.pagesDir, 'app', 'main-OLD.js')));
+    assertPreviousAppIsKept();
   });
 });
