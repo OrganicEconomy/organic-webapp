@@ -26,10 +26,10 @@ export function createSandbox() {
 
   return {
     webappDir: webapp.workDir,
-    pagesDir: pages.workDir,
+    siteRepositoryDir: pages.workDir,
     publishFromElsewhere: (name, files) =>
       publishFromAnotherClone(root, repositories[name].originDir, files),
-    buildProducing: (files) => () => writeFiles(buildOutputDirectory(webapp.workDir), files),
+    buildThatProduces: (files) => () => writeFiles(buildOutputDirectory(webapp.workDir), files),
     writeFiles,
     rejectCommitsOfSite: () => installFailingHook(join(pages.workDir, '.git'), 'pre-commit'),
     rejectPushesToSite: () => installFailingHook(pages.originDir, 'pre-receive'),
